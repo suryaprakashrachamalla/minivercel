@@ -1,0 +1,109 @@
+# MiniVercel edge. Two virtual hosts on one port:
+#
+#   ${DASHBOARD_HOST}      -> the React dashboard, with /api proxied to Spring Boot
+#   anything else          -> a deployed site, chosen by the Host header
+#
+# ${...} placeholders are filled in from environment variables when the container starts.
+
+# Docker's embedded DNS. Using a variable in proxy_pass makes Nginx re-resolve the API's
+# address at runtime, so restarting the API container does not leave Nginx with a stale IP.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+# ---------------------------------------------------------------- Dashboard + API
+server {
+    listen 80;
+    server_name ${DASHBOARD_HOST};
+
+    root /usr/share/nginx/html;
+    client_max_body_size 6m;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    set $api http://${API_UPSTREAM};
+
+    # Live build logs (Server-Sent Events): no buffering, long-lived connection.
+    location ~ ^/api/deployments/[^/]+/logs/stream$ {
+        proxy_pass $api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+
+    # Only these prefixes reach the application. /internal and /actuator stay private.
+    location ~ ^/(api|v3/api-docs|swagger-ui)(/|$) {
+        proxy_pass $api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location = /swagger-ui.html {
+        proxy_pass $api;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Fingerprinted build assets never change, so browsers may cache them forever.
+    location /assets/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    # Single-page app: unknown paths are client-side routes, so serve index.html.
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}
+
+# ---------------------------------------------------------------- Deployed sites
+server {
+    listen 80 default_server;
+    server_name _;
+
+    add_header X-Content-Type-Options nosniff always;
+
+    # Step 1 of every request: ask the API which artifact serves this hostname.
+    # 204 + X-Artifact-Key header = known host. 403 = unknown host.
+    location = /_mv_resolve {
+        internal;
+        set $api http://${API_UPSTREAM};
+        proxy_pass $api/internal/hosting/resolve;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Site-Host $host;
+    }
+
+    # Step 2: serve static files straight from that artifact's directory.
+    location / {
+        auth_request /_mv_resolve;
+        auth_request_set $artifact $upstream_http_x_artifact_key;
+
+        root /srv/artifacts/$artifact;
+        # Always revalidate, so a rollback or new deployment is visible immediately.
+        expires -1;
+
+        # Real file, then directory index, then index.html for single-page-app routes.
+        try_files $uri $uri/index.html /index.html =404;
+    }
+
+    # Unknown hostname: answer 404 with a small branded page.
+    error_page 403 =404 /_mv_404.html;
+    error_page 500 502 503 504 /_mv_50x.html;
+    location = /_mv_404.html {
+        internal;
+        root /usr/share/nginx/errors;
+    }
+    location = /_mv_50x.html {
+        internal;
+        root /usr/share/nginx/errors;
+    }
+}

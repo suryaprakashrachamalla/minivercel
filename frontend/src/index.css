@@ -1,0 +1,85 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Two palettes, one set of names. Components only ever use the names. */
+:root {
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --fg: #0a0a0a;
+  --muted: #666666;
+  --border: #eaeaea;
+  --hover: #f2f2f2;
+  --success: #0a7f3f;
+  --danger: #d1242f;
+  --warning: #9a6700;
+  --info: #0969da;
+  --log-bg: #fafafa;
+}
+
+.dark {
+  --bg: #000000;
+  --surface: #0a0a0a;
+  --fg: #ededed;
+  --muted: #8f8f8f;
+  --border: #2a2a2a;
+  --hover: #161616;
+  --success: #3fb950;
+  --danger: #ff6369;
+  --warning: #e3b341;
+  --info: #58a6ff;
+  --log-bg: #050505;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-hover: var(--hover);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-log: var(--log-bg);
+  --font-sans: 'Geist', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+}
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes mv-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.mv-pulse {
+  animation: mv-pulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mv-pulse {
+    animation: none;
+  }
+}

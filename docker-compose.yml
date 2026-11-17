@@ -1,0 +1,111 @@
+# MiniVercel
+#
+#   docker compose up -d --wait                      infrastructure only (for running the app from your IDE)
+#   docker compose --profile app up -d --build       the whole platform at http://localhost:8088
+#
+# All settings come from .env (copy .env.example).
+
+x-backend: &backend
+  build: ./backend
+  image: minivercel-backend
+  env_file: .env
+  environment: &backend-env
+    DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-minivercel}
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    SERVER_PORT: "8081"
+    STORAGE_ROOT: /data/artifacts
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  profiles: ["app"]
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: minivercel-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-minivercel}
+      POSTGRES_USER: ${DB_USERNAME:-minivercel}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5440}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-minivercel} -d ${POSTGRES_DB:-minivercel}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: minivercel-redis
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # REST API. Has no access to Docker and never runs a build.
+  api:
+    <<: *backend
+    container_name: minivercel-api
+    environment:
+      <<: *backend-env
+      WORKER_ENABLED: "false"
+    volumes:
+      - artifacts:/data/artifacts
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # Build worker: same image, different role. It is the only container that can reach the
+  # Docker socket, and it uses it to start the sandboxed build containers. Those build
+  # containers themselves never get the socket.
+  worker:
+    <<: *backend
+    container_name: minivercel-worker
+    environment:
+      <<: *backend-env
+      WORKER_ENABLED: "true"
+    volumes:
+      - artifacts:/data/artifacts
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Group that owns the Docker socket on the host (0 on Docker Desktop; `stat -c %g /var/run/docker.sock` on Linux).
+    group_add:
+      - "${DOCKER_GID:-0}"
+
+  # Nginx: serves the dashboard, proxies /api, and hosts every deployment by hostname.
+  web:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    image: minivercel-web
+    container_name: minivercel-web
+    environment:
+      DASHBOARD_HOST: ${DASHBOARD_HOST:-localhost}
+      API_UPSTREAM: api:8081
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${HOSTING_PORT:-8088}:80"
+    volumes:
+      - artifacts:/srv/artifacts:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["app"]
+
+volumes:
+  postgres-data:
+  artifacts:

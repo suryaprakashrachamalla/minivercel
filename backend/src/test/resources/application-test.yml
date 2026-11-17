@@ -1,0 +1,33 @@
+# Test profile: self-contained values, so tests never depend on the developer's .env.
+# Postgres and Redis connection details come from Testcontainers (@ServiceConnection).
+spring:
+  datasource:
+    password: provided-by-testcontainers
+
+app:
+  jwt:
+    secret: test-jwt-secret-that-is-at-least-32-bytes-long
+    ttl: 60m
+  # Base64 of the 32 bytes "0123456789abcdef0123456789abcdef".
+  encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  frontend-url: http://dashboard.test
+  public-url: ""
+  github:
+    client-id: test-client-id
+    client-secret: test-client-secret
+    api-base-url: http://github-api.test
+    oauth-base-url: http://github.test
+    clone-base-url: http://github.test
+  hosting:
+    scheme: http
+    base-domain: mv.test
+    port: 80
+  storage:
+    root: target/test-artifacts
+  build:
+    max-artifact-size: 1MB
+    max-artifact-files: 50
+  worker:
+    # Tests drive DeploymentPipeline directly; no background consumer or sweeper.
+    enabled: false
+    max-attempts: 3

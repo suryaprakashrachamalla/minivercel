@@ -1,0 +1,84 @@
+spring:
+  application:
+    name: minivercel
+  config:
+    # Load the project's .env (KEY=VALUE) when running locally; real env vars still win.
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5440/minivercel}
+    username: ${DB_USERNAME:minivercel}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate only checks that entities match it.
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Redis is used for queues and pub/sub, not as a repository store.
+      repositories:
+        enabled: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8081}
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  jwt:
+    # At least 32 bytes. Signs every access token.
+    secret: ${JWT_SECRET}
+    ttl: ${JWT_TTL:60m}
+  # Base64 of 32 random bytes. Encrypts GitHub tokens, webhook secrets and environment variables.
+  encryption-key: ${APP_ENCRYPTION_KEY}
+  # Where the dashboard is served; used for OAuth redirects and CORS.
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  # Publicly reachable base URL of this API. Leave empty to skip GitHub webhook registration.
+  public-url: ${PUBLIC_URL:}
+  github:
+    client-id: ${GITHUB_CLIENT_ID:}
+    client-secret: ${GITHUB_CLIENT_SECRET:}
+    api-base-url: ${GITHUB_API_BASE_URL:https://api.github.com}
+    oauth-base-url: ${GITHUB_OAUTH_BASE_URL:https://github.com}
+    clone-base-url: ${GITHUB_CLONE_BASE_URL:https://github.com}
+  hosting:
+    scheme: ${HOSTING_SCHEME:http}
+    base-domain: ${HOSTING_BASE_DOMAIN:localhost}
+    # Port shown in generated URLs. Use 80 or 443 to omit it.
+    port: ${HOSTING_PORT:8088}
+  storage:
+    root: ${STORAGE_ROOT:../data/artifacts}
+  build:
+    git-image: ${BUILD_GIT_IMAGE:alpine/git:latest}
+    node-image: ${BUILD_NODE_IMAGE:node:22-alpine}
+    memory: ${BUILD_MEMORY:2g}
+    cpus: ${BUILD_CPUS:2}
+    pids-limit: ${BUILD_PIDS_LIMIT:1024}
+    clone-timeout: ${BUILD_CLONE_TIMEOUT:3m}
+    install-timeout: ${BUILD_INSTALL_TIMEOUT:10m}
+    build-timeout: ${BUILD_BUILD_TIMEOUT:10m}
+    max-artifact-size: ${BUILD_MAX_ARTIFACT_SIZE:200MB}
+    max-artifact-files: ${BUILD_MAX_ARTIFACT_FILES:20000}
+  worker:
+    # One process can be API, worker, or both. Compose runs them as separate containers.
+    enabled: ${WORKER_ENABLED:true}
+    concurrency: ${WORKER_CONCURRENCY:2}
+    max-attempts: ${WORKER_MAX_ATTEMPTS:3}
