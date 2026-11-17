@@ -17,7 +17,10 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** A hostname and the deployment it currently serves. Rollback repoints a PRODUCTION domain. */
+/**
+ * A hostname and the deployment it currently serves. Production, branch and verified custom
+ * domains are repointed as new deployments become ready or the user rolls back.
+ */
 @Entity
 @Table(name = "domains")
 public class Domain {
@@ -30,8 +33,9 @@ public class Domain {
 	@JoinColumn(name = "project_id", nullable = false, updatable = false)
 	private Project project;
 
-	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "deployment_id", nullable = false)
+	/** Null only for a custom domain added before the project had a production deployment. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "deployment_id")
 	private Deployment deployment;
 
 	@Column(nullable = false, unique = true)
@@ -40,6 +44,20 @@ public class Domain {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, updatable = false, length = 20)
 	private DomainType type;
+
+	/** Set for BRANCH aliases. */
+	@Column
+	private String branch;
+
+	/** Custom domains serve traffic only once DNS proves the user controls them. */
+	@Column(nullable = false)
+	private boolean verified = true;
+
+	@Column(name = "verification_token", length = 64)
+	private String verificationToken;
+
+	@Column(name = "verified_at")
+	private Instant verifiedAt;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt = Instant.now();
@@ -58,9 +76,30 @@ public class Domain {
 		this.type = type;
 	}
 
+	public static Domain branchAlias(Project project, Deployment deployment, String hostname, String branch) {
+		Domain domain = new Domain(project, deployment, hostname, DomainType.BRANCH);
+		domain.branch = branch;
+		return domain;
+	}
+
+	public static Domain custom(Project project, Deployment production, String hostname, String token,
+			boolean verified) {
+		Domain domain = new Domain(project, production, hostname, DomainType.CUSTOM);
+		domain.verificationToken = token;
+		domain.verified = verified;
+		domain.verifiedAt = verified ? Instant.now() : null;
+		return domain;
+	}
+
 	public void pointTo(Deployment deployment) {
 		this.deployment = deployment;
 		this.updatedAt = Instant.now();
+	}
+
+	public void markVerified() {
+		this.verified = true;
+		this.verifiedAt = Instant.now();
+		this.updatedAt = this.verifiedAt;
 	}
 
 	public UUID getId() {
@@ -81,6 +120,22 @@ public class Domain {
 
 	public DomainType getType() {
 		return type;
+	}
+
+	public String getBranch() {
+		return branch;
+	}
+
+	public boolean isVerified() {
+		return verified;
+	}
+
+	public String getVerificationToken() {
+		return verificationToken;
+	}
+
+	public Instant getVerifiedAt() {
+		return verifiedAt;
 	}
 
 	public Instant getCreatedAt() {

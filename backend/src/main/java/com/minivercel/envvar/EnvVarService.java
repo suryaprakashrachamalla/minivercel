@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import com.minivercel.common.ApiException;
 import com.minivercel.crypto.SecretCipher;
+import com.minivercel.deployment.DeploymentType;
 import com.minivercel.project.Project;
 import com.minivercel.project.ProjectService;
 
@@ -58,6 +59,16 @@ public class EnvVarService {
 
 	@Transactional
 	public EnvVarResponse put(UUID userId, UUID projectId, String key, String value) {
+		return put(userId, projectId, key, value, null, null);
+	}
+
+	/**
+	 * Creates the variable or updates it. A null value keeps the existing value (to change only
+	 * the targets); null targets mean "unchanged", or both environments for a new variable.
+	 */
+	@Transactional
+	public EnvVarResponse put(UUID userId, UUID projectId, String key, String value, Boolean production,
+			Boolean preview) {
 		Project project = projectService.require(userId, projectId);
 		if (key == null || !KEY.matcher(key).matches()) {
 			throw ApiException.badRequest("Key must contain only letters, digits and underscores, and not start with a digit");
@@ -65,21 +76,34 @@ public class EnvVarService {
 		if (RESERVED.contains(key)) {
 			throw ApiException.badRequest(key + " is reserved by the build environment");
 		}
-		if (value == null || value.length() > MAX_VALUE_LENGTH) {
-			throw ApiException.badRequest("Value is required and limited to " + MAX_VALUE_LENGTH + " characters");
+		if (value != null && value.length() > MAX_VALUE_LENGTH) {
+			throw ApiException.badRequest("Value is limited to " + MAX_VALUE_LENGTH + " characters");
 		}
-		if (value.chars().anyMatch(c -> c == '\n' || c == '\r' || c == 0)) {
+		if (value != null && value.chars().anyMatch(c -> c == '\n' || c == '\r' || c == 0)) {
 			throw ApiException.badRequest("Value must be a single line");
 		}
 		EnvironmentVariable existing = variables.findByProjectIdAndKey(projectId, key).orElse(null);
+		boolean toProduction = production != null ? production : existing == null || existing.isTargetProduction();
+		boolean toPreview = preview != null ? preview : existing == null || existing.isTargetPreview();
+		if (!toProduction && !toPreview) {
+			throw ApiException.badRequest("Choose at least one environment");
+		}
 		if (existing != null) {
-			existing.setValueEncrypted(cipher.encrypt(value));
+			if (value != null) {
+				existing.setValueEncrypted(cipher.encrypt(value));
+			}
+			existing.setTargets(toProduction, toPreview);
 			return EnvVarResponse.of(existing);
+		}
+		if (value == null) {
+			throw ApiException.badRequest("Value is required");
 		}
 		if (variables.countByProjectId(projectId) >= MAX_PER_PROJECT) {
 			throw ApiException.conflict("A project can have at most " + MAX_PER_PROJECT + " environment variables");
 		}
-		return EnvVarResponse.of(variables.save(new EnvironmentVariable(project, key, cipher.encrypt(value))));
+		EnvironmentVariable created = new EnvironmentVariable(project, key, cipher.encrypt(value));
+		created.setTargets(toProduction, toPreview);
+		return EnvVarResponse.of(variables.save(created));
 	}
 
 	@Transactional
@@ -90,11 +114,14 @@ public class EnvVarService {
 		variables.delete(variable);
 	}
 
-	/** Decrypted values for injection into a build container. Worker use only. */
+	/** Decrypted values for a build of this type. Worker use only. */
 	@Transactional(readOnly = true)
-	public Map<String, String> decryptedFor(UUID projectId) {
+	public Map<String, String> decryptedFor(UUID projectId, DeploymentType type) {
 		Map<String, String> result = new LinkedHashMap<>();
 		variables.findByProjectIdOrderByKey(projectId)
+			.stream()
+			.filter(variable -> type == DeploymentType.PRODUCTION ? variable.isTargetProduction()
+					: variable.isTargetPreview())
 			.forEach(variable -> result.put(variable.getKey(), cipher.decrypt(variable.getValueEncrypted())));
 		return result;
 	}

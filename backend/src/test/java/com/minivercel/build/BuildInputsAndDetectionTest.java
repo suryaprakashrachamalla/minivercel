@@ -86,11 +86,11 @@ class BuildInputsAndDetectionTest {
 
 	@Test
 	void deploymentUrlsOmitDefaultPorts() {
-		assertThat(new AppProperties.Hosting("http", "localhost", 8088).urlFor("site-abc"))
+		assertThat(new AppProperties.Hosting("http", "localhost", 8088, "txt").urlFor("site-abc"))
 			.isEqualTo("http://site-abc.localhost:8088");
-		assertThat(new AppProperties.Hosting("https", "minivercel.app", 443).urlFor("site"))
+		assertThat(new AppProperties.Hosting("https", "minivercel.app", 443, "txt").urlFor("site"))
 			.isEqualTo("https://site.minivercel.app");
-		assertThat(new AppProperties.Hosting("http", "example.com", 80).urlFor("site"))
+		assertThat(new AppProperties.Hosting("http", "example.com", 80, "txt").urlFor("site"))
 			.isEqualTo("http://site.example.com");
 	}
 

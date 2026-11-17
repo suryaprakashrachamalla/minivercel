@@ -1,5 +1,8 @@
 package com.minivercel.project;
 
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.stereotype.Component;
 
 import tools.jackson.core.JacksonException;
@@ -13,6 +16,23 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class FrameworkDetector {
 
+	/**
+	 * Checked in order: meta-frameworks first, because most of them also depend on Vite or
+	 * React and would otherwise be detected as those.
+	 */
+	private static final List<Map.Entry<String, Framework>> SIGNATURES = List.of(
+			Map.entry("next", Framework.NEXTJS),
+			Map.entry("nuxt", Framework.NUXT),
+			Map.entry("@sveltejs/kit", Framework.SVELTEKIT),
+			Map.entry("astro", Framework.ASTRO),
+			Map.entry("gatsby", Framework.GATSBY),
+			Map.entry("@angular/core", Framework.ANGULAR),
+			Map.entry("@docusaurus/core", Framework.DOCUSAURUS),
+			Map.entry("@11ty/eleventy", Framework.ELEVENTY),
+			Map.entry("vite", Framework.VITE),
+			Map.entry("react-scripts", Framework.CREATE_REACT_APP),
+			Map.entry("@vue/cli-service", Framework.VUE));
+
 	private final JsonMapper mapper;
 
 	public FrameworkDetector(JsonMapper mapper) {
@@ -21,23 +41,43 @@ public class FrameworkDetector {
 
 	/** @param packageJson contents of package.json, or null when the repository has none */
 	public Framework detect(String packageJson) {
-		if (packageJson == null || packageJson.isBlank()) {
+		JsonNode root = parse(packageJson);
+		if (root == null) {
 			return Framework.STATIC;
 		}
-		JsonNode root;
-		try {
-			root = mapper.readTree(packageJson);
-		}
-		catch (JacksonException ex) {
-			return Framework.STATIC;
-		}
-		if (hasDependency(root, "vite")) {
-			return Framework.VITE;
-		}
-		if (hasDependency(root, "react-scripts")) {
-			return Framework.CREATE_REACT_APP;
+		for (Map.Entry<String, Framework> signature : SIGNATURES) {
+			if (hasDependency(root, signature.getKey())) {
+				return signature.getValue();
+			}
 		}
 		return Framework.STATIC;
+	}
+
+	/**
+	 * Output directory when the project does not set one. Angular puts the site in
+	 * dist/&lt;project&gt;/browser, so it depends on the package name.
+	 */
+	public String outputDirectory(Framework framework, String packageJson) {
+		if (framework == Framework.ANGULAR) {
+			JsonNode root = parse(packageJson);
+			String name = root == null ? "" : root.path("name").asString("");
+			if (name.matches("[A-Za-z0-9._-]{1,100}")) {
+				return "dist/" + name + "/browser";
+			}
+		}
+		return framework.outputDirectory();
+	}
+
+	private JsonNode parse(String packageJson) {
+		if (packageJson == null || packageJson.isBlank()) {
+			return null;
+		}
+		try {
+			return mapper.readTree(packageJson);
+		}
+		catch (JacksonException ex) {
+			return null;
+		}
 	}
 
 	private static boolean hasDependency(JsonNode root, String name) {
@@ -45,15 +85,11 @@ public class FrameworkDetector {
 	}
 
 	public static String defaultBuildCommand(Framework framework) {
-		return framework == Framework.STATIC ? null : "npm run build";
+		return framework.buildCommand();
 	}
 
 	public static String defaultOutputDirectory(Framework framework) {
-		return switch (framework) {
-			case VITE -> "dist";
-			case CREATE_REACT_APP -> "build";
-			case STATIC -> ".";
-		};
+		return framework.outputDirectory();
 	}
 
 }

@@ -84,6 +84,17 @@ public class DockerCliRuntime implements ContainerRuntime {
 	}
 
 	@Override
+	public List<String> listVolumes(String prefix) throws IOException, InterruptedException {
+		List<String> names = new ArrayList<>();
+		exec(List.of(DOCKER, "volume", "ls", "--quiet", "--filter", "name=" + prefix), line -> {
+			if (line.startsWith(prefix)) {
+				names.add(line.trim());
+			}
+		});
+		return names;
+	}
+
+	@Override
 	public void kill(String containerName) {
 		try {
 			exec(List.of(DOCKER, "kill", containerName), line -> {
@@ -178,6 +189,9 @@ public class DockerCliRuntime implements ContainerRuntime {
 			cmd.addAll(List.of("--user", spec.user()));
 		}
 		cmd.addAll(List.of("--volume", spec.volume() + ":/workspace" + (spec.volumeReadOnly() ? ":ro" : "")));
+		if (spec.cacheVolume() != null) {
+			cmd.addAll(List.of("--volume", spec.cacheVolume() + ":/cache"));
+		}
 		cmd.addAll(List.of("--workdir", spec.workdir()));
 		cmd.addAll(List.of("--env-file", envFile.toString()));
 		cmd.addAll(List.of("--entrypoint", "sh", spec.image(), "-s"));

@@ -64,11 +64,14 @@ app:
     base-domain: ${HOSTING_BASE_DOMAIN:localhost}
     # Port shown in generated URLs. Use 80 or 443 to omit it.
     port: ${HOSTING_PORT:8088}
+    # Custom domains: "txt" requires a DNS TXT record proving ownership; "none" skips it (local use).
+    domain-verification: ${DOMAIN_VERIFICATION:txt}
   storage:
     root: ${STORAGE_ROOT:../data/artifacts}
   build:
     git-image: ${BUILD_GIT_IMAGE:alpine/git:latest}
-    node-image: ${BUILD_NODE_IMAGE:node:22-alpine}
+    # {version} is replaced by the project's Node.js version (18, 20, 22 or 24).
+    node-image: ${BUILD_NODE_IMAGE:node:{version}-alpine}
     memory: ${BUILD_MEMORY:2g}
     cpus: ${BUILD_CPUS:2}
     pids-limit: ${BUILD_PIDS_LIMIT:1024}

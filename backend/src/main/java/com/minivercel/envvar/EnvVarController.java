@@ -9,7 +9,6 @@ import com.minivercel.security.CurrentUser;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -34,7 +33,8 @@ public class EnvVarController {
 		this.service = service;
 	}
 
-	public record PutEnvVarRequest(@NotBlank String key, @NotNull String value) {
+	/** value may be omitted to change only the targets of an existing variable. */
+	public record PutEnvVarRequest(@NotBlank String key, String value, Boolean production, Boolean preview) {
 	}
 
 	@GetMapping
@@ -46,7 +46,8 @@ public class EnvVarController {
 	@PutMapping
 	EnvVarResponse put(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID projectId,
 			@Valid @RequestBody PutEnvVarRequest request) {
-		return service.put(CurrentUser.id(jwt), projectId, request.key(), request.value());
+		return service.put(CurrentUser.id(jwt), projectId, request.key(), request.value(), request.production(),
+				request.preview());
 	}
 
 	@DeleteMapping("/{key}")

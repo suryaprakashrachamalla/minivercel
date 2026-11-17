@@ -16,6 +16,7 @@ import com.minivercel.project.Project;
 import com.minivercel.project.ProjectRepository;
 import com.minivercel.project.SlugGenerator;
 import com.minivercel.queue.DeploymentQueue;
+import com.minivercel.storage.StorageProvider;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,10 +50,12 @@ public class DeploymentService {
 
 	private final TransactionTemplate transactions;
 
+	private final StorageProvider storage;
+
 	public DeploymentService(DeploymentRepository deployments, DeploymentLogRepository logs,
 			DeploymentArtifactRepository artifacts, ProjectRepository projects, DeploymentQueue queue,
 			DeploymentEvents events, HostingService hostingService, DeploymentMapper mapper,
-			TransactionTemplate transactions) {
+			TransactionTemplate transactions, StorageProvider storage) {
 		this.deployments = deployments;
 		this.logs = logs;
 		this.artifacts = artifacts;
@@ -62,6 +65,7 @@ public class DeploymentService {
 		this.hostingService = hostingService;
 		this.mapper = mapper;
 		this.transactions = transactions;
+		this.storage = storage;
 	}
 
 	/**
@@ -71,13 +75,26 @@ public class DeploymentService {
 	public DeploymentResponse deploy(UUID userId, UUID projectId, DeployRequest request) {
 		Project project = projects.findByIdAndOwnerId(projectId, userId)
 			.orElseThrow(() -> ApiException.notFound("Project"));
-		String branch = (request == null || request.branch() == null || request.branch().isBlank())
-				? project.getProductionBranch() : BuildInputs.requireBranch(request.branch().trim());
-		UUID id = transactions
-			.execute(status -> createRecord(projectId, DeploymentTrigger.MANUAL, branch, null, null, null));
+		boolean useCache = request == null || request.useBuildCache() == null || request.useBuildCache();
+		UUID id;
+		if (request != null && request.redeployOf() != null) {
+			// Redeploy: the same branch and exact commit again, e.g. after changing env vars.
+			Deployment original = deployments.findOwned(request.redeployOf(), userId)
+				.filter(d -> d.getProject().getId().equals(projectId))
+				.orElseThrow(() -> ApiException.notFound("Deployment"));
+			id = transactions.execute(status -> createRecord(projectId, DeploymentTrigger.REDEPLOY,
+					original.getBranch(), original.getCommitSha(), original.getCommitMessage(),
+					original.getCommitAuthor(), useCache));
+		}
+		else {
+			String branch = (request == null || request.branch() == null || request.branch().isBlank())
+					? project.getProductionBranch() : BuildInputs.requireBranch(request.branch().trim());
+			id = transactions.execute(
+					status -> createRecord(projectId, DeploymentTrigger.MANUAL, branch, null, null, null, useCache));
+		}
 		// Enqueue only after the commit, so a worker can never see the id before the row exists.
 		queue.enqueue(id);
-		log.info("User {} queued deployment {} for project {} ({})", userId, id, projectId, branch);
+		log.info("User {} queued deployment {} for project {}", userId, id, projectId);
 		return get(userId, id);
 	}
 
@@ -88,6 +105,12 @@ public class DeploymentService {
 	@Transactional
 	public UUID createRecord(UUID projectId, DeploymentTrigger trigger, String branch, String commitSha,
 			String commitMessage, String commitAuthor) {
+		return createRecord(projectId, trigger, branch, commitSha, commitMessage, commitAuthor, true);
+	}
+
+	@Transactional
+	public UUID createRecord(UUID projectId, DeploymentTrigger trigger, String branch, String commitSha,
+			String commitMessage, String commitAuthor, boolean useBuildCache) {
 		deployments.supersedeQueued(projectId, branch, Instant.now(), "Superseded by a newer deployment",
 				DeploymentStatus.QUEUED, DeploymentStatus.CANCELLED);
 		Project project = projects.findById(projectId).orElseThrow(() -> ApiException.notFound("Project"));
@@ -96,7 +119,31 @@ public class DeploymentService {
 		String label = project.getSlug() + "-" + SlugGenerator.randomSuffix(7);
 		Deployment deployment = new Deployment(project, type, trigger, branch, label);
 		deployment.setCommit(commitSha, commitMessage, commitAuthor);
+		deployment.setUseBuildCache(useBuildCache);
 		return deployments.save(deployment).getId();
+	}
+
+	/**
+	 * Deletes a finished deployment, its URL and its stored files. The current production
+	 * deployment cannot be deleted: promote another one first.
+	 */
+	public void delete(UUID userId, UUID deploymentId) {
+		String storageKey = transactions.execute(status -> {
+			Deployment deployment = require(userId, deploymentId);
+			if (!deployment.getStatus().isTerminal()) {
+				throw ApiException.conflict("Cancel the deployment before deleting it");
+			}
+			if (deploymentId.equals(deployment.getProject().getProductionDeploymentId())) {
+				throw ApiException.conflict("This is the production deployment. Promote another deployment first.");
+			}
+			String key = artifacts.findByDeploymentId(deploymentId).map(DeploymentArtifact::getStorageKey).orElse(null);
+			deployments.delete(deployment);
+			return key;
+		});
+		if (storageKey != null) {
+			storage.delete(storageKey);
+		}
+		log.info("User {} deleted deployment {}", userId, deploymentId);
 	}
 
 	@Transactional(readOnly = true)

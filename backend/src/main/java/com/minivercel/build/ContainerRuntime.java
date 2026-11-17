@@ -31,6 +31,11 @@ public interface ContainerRuntime {
 	/** Stops a running container immediately. Unknown names are ignored. */
 	void kill(String containerName);
 
+	/** Names of existing volumes starting with this prefix. */
+	default List<String> listVolumes(String prefix) throws IOException, InterruptedException {
+		return List.of();
+	}
+
 	@FunctionalInterface
 	interface StreamConsumer {
 
@@ -43,10 +48,17 @@ public interface ContainerRuntime {
 	 * @param env passed through an env file, never on a command line
 	 * @param network false gives the container no network interface at all
 	 * @param capabilities Linux capabilities to keep; everything else is dropped
+	 * @param cacheVolume optional second volume mounted at /cache (dependency cache), or null
 	 */
 	record ContainerSpec(String name, String image, String script, Map<String, String> env, String volume,
 			boolean volumeReadOnly, boolean network, String user, List<String> capabilities, String workdir,
-			Duration timeout) {
+			Duration timeout, String cacheVolume) {
+
+		public ContainerSpec(String name, String image, String script, Map<String, String> env, String volume,
+				boolean volumeReadOnly, boolean network, String user, List<String> capabilities, String workdir,
+				Duration timeout) {
+			this(name, image, script, env, volume, volumeReadOnly, network, user, capabilities, workdir, timeout, null);
+		}
 	}
 
 	class ContainerTimeoutException extends Exception {

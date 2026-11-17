@@ -49,9 +49,11 @@ public class ArtifactExtractor {
 		long totalBytes = 0;
 		int fileCount = 0;
 		boolean hasIndex = false;
+		int entries = 0;
 		try (TarArchiveInputStream tar = new TarArchiveInputStream(tarStream)) {
 			TarArchiveEntry entry;
 			while ((entry = tar.getNextEntry()) != null) {
+				entries++;
 				String path = normalize(entry.getName());
 				if (path.isEmpty() || entry.isDirectory()) {
 					continue;
@@ -84,6 +86,10 @@ public class ArtifactExtractor {
 		catch (SizeLimitExceededException ex) {
 			throw new BuildFailedException("Build output is larger than the " + (maxBytes / (1024 * 1024))
 					+ " MB limit");
+		}
+		if (entries == 0) {
+			// Not even the directory itself: the export step could not enter it.
+			throw new OutputMissingException();
 		}
 		if (fileCount == 0) {
 			throw new BuildFailedException("Build output directory is empty");
@@ -135,6 +141,15 @@ public class ArtifactExtractor {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException(ex);
 		}
+	}
+
+	/** The output directory does not exist (the tar stream was empty). */
+	public static final class OutputMissingException extends BuildFailedException {
+
+		OutputMissingException() {
+			super("Build output directory was not found");
+		}
+
 	}
 
 	private static final class SizeLimitExceededException extends IOException {

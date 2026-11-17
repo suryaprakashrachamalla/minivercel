@@ -58,6 +58,21 @@ public class Project {
 	@Column(name = "output_directory")
 	private String outputDirectory;
 
+	/** Subdirectory holding the app in a monorepo; null means the repository root. */
+	@Column(name = "root_directory")
+	private String rootDirectory;
+
+	@Column(name = "node_version", nullable = false, length = 4)
+	private String nodeVersion = "22";
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 20)
+	private Protection protection = Protection.NONE;
+
+	/** BCrypt hash of the password visitors must enter on protected hostnames. */
+	@Column(name = "protection_password_hash", length = 100)
+	private String protectionPasswordHash;
+
 	@Column(name = "github_webhook_id")
 	private Long githubWebhookId;
 
@@ -109,6 +124,39 @@ public class Project {
 		this.buildCommand = buildCommand;
 		this.outputDirectory = outputDirectory;
 		touch();
+	}
+
+	public void setRootDirectory(String rootDirectory) {
+		this.rootDirectory = rootDirectory;
+		touch();
+	}
+
+	public void setNodeVersion(String nodeVersion) {
+		this.nodeVersion = nodeVersion;
+		touch();
+	}
+
+	/** @param passwordHash required unless protection is NONE (then it is cleared) */
+	public void setProtection(Protection protection, String passwordHash) {
+		this.protection = protection;
+		this.protectionPasswordHash = protection == Protection.NONE ? null : passwordHash;
+		touch();
+	}
+
+	public String getRootDirectory() {
+		return rootDirectory;
+	}
+
+	public String getNodeVersion() {
+		return nodeVersion;
+	}
+
+	public Protection getProtection() {
+		return protection;
+	}
+
+	public String getProtectionPasswordHash() {
+		return protectionPasswordHash;
 	}
 
 	public void setWebhook(Long githubWebhookId, String webhookSecretEncrypted) {

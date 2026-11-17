@@ -21,7 +21,15 @@ public record AppProperties(Jwt jwt, String encryptionKey, String frontendUrl, S
 		}
 	}
 
-	public record Hosting(String scheme, String baseDomain, int port) {
+	/**
+	 * @param domainVerification "txt" (prove custom domains with a DNS TXT record) or "none"
+	 * (accept them at once; for local development, where DNS cannot be published)
+	 */
+	public record Hosting(String scheme, String baseDomain, int port, String domainVerification) {
+
+		public boolean verifiesDomains() {
+			return !"none".equalsIgnoreCase(domainVerification);
+		}
 
 		public String hostnameFor(String label) {
 			return label + "." + baseDomain;

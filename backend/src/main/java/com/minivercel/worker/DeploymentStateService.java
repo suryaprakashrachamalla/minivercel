@@ -65,7 +65,8 @@ public class DeploymentStateService {
 	/** Everything a build needs, read once so the pipeline never touches lazy entities. */
 	public record BuildContext(UUID deploymentId, UUID projectId, String repoFullName, String branch, String ref,
 			int attempt, Framework framework, String installCommand, String buildCommand, String outputDirectory,
-			String githubToken, Map<String, String> env, int lastLogSequence) {
+			String githubToken, Map<String, String> env, int lastLogSequence, DeploymentType type,
+			String rootDirectory, String nodeVersion, boolean useBuildCache) {
 
 		public List<String> secrets() {
 			List<String> secrets = new ArrayList<>(env.values());
@@ -105,7 +106,9 @@ public class DeploymentStateService {
 				deployment.getAttempt(), project.getFramework(), project.getInstallCommand(),
 				project.getBuildCommand(), project.getOutputDirectory(),
 				githubAccountService.tokenFor(project.getOwner().getId()).orElse(null),
-				envVarService.decryptedFor(project.getId()), logs.findMaxSequence(deploymentId));
+				envVarService.decryptedFor(project.getId(), deployment.getType()), logs.findMaxSequence(deploymentId),
+				deployment.getType(), project.getRootDirectory(), project.getNodeVersion(),
+				deployment.isUseBuildCache());
 	}
 
 	@Transactional

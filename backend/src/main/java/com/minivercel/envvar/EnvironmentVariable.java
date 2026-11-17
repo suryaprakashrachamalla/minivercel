@@ -34,6 +34,13 @@ public class EnvironmentVariable {
 	@Column(name = "value_encrypted", nullable = false, columnDefinition = "text")
 	private String valueEncrypted;
 
+	/** Which deployments receive this variable. */
+	@Column(name = "target_production", nullable = false)
+	private boolean targetProduction = true;
+
+	@Column(name = "target_preview", nullable = false)
+	private boolean targetPreview = true;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt = Instant.now();
 
@@ -53,6 +60,20 @@ public class EnvironmentVariable {
 	public void setValueEncrypted(String valueEncrypted) {
 		this.valueEncrypted = valueEncrypted;
 		this.updatedAt = Instant.now();
+	}
+
+	public void setTargets(boolean production, boolean preview) {
+		this.targetProduction = production;
+		this.targetPreview = preview;
+		this.updatedAt = Instant.now();
+	}
+
+	public boolean isTargetProduction() {
+		return targetProduction;
+	}
+
+	public boolean isTargetPreview() {
+		return targetPreview;
 	}
 
 	public UUID getId() {

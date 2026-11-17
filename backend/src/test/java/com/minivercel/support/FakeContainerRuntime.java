@@ -40,6 +40,9 @@ public class FakeContainerRuntime implements ContainerRuntime {
 
 	public String packageJson;
 
+	/** Simulates a configured root directory that does not exist in the repository. */
+	public boolean missingRoot;
+
 	public int installExit;
 
 	public int buildExit;
@@ -74,6 +77,7 @@ public class FakeContainerRuntime implements ContainerRuntime {
 	public final void reset() {
 		cloneExit = 0;
 		packageJson = null;
+		missingRoot = false;
 		installExit = 0;
 		buildExit = 0;
 		buildOutput = List.of("build ok");
@@ -142,7 +146,10 @@ public class FakeContainerRuntime implements ContainerRuntime {
 				yield cloneExit;
 			}
 			case "inspect" -> {
-				if (packageJson != null) {
+				if (missingRoot && spec.env().containsKey("MV_ROOT")) {
+					output.accept("__MV_NO_ROOT__");
+				}
+				else if (packageJson != null) {
 					packageJson.lines().forEach(output);
 				}
 				yield 0;

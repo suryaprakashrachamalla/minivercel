@@ -17,6 +17,7 @@ import com.minivercel.config.AppProperties;
 import com.minivercel.deployment.DeploymentEvents;
 import com.minivercel.deployment.DeploymentLogRepository;
 import com.minivercel.deployment.DeploymentStatus;
+import com.minivercel.deployment.DeploymentType;
 import com.minivercel.project.Framework;
 import com.minivercel.project.FrameworkDetector;
 import com.minivercel.queue.DeploymentQueue;
@@ -153,33 +154,42 @@ public class DeploymentPipeline {
 		if (context.attempt() > 1) {
 			out.system("Retrying (attempt " + context.attempt() + " of " + properties.worker().maxAttempts() + ")");
 		}
+		String cacheVolume = context.useBuildCache()
+				? BuildEngine.cacheVolumeName(context.projectId(), context.type() == DeploymentType.PRODUCTION) : null;
+		BuildEngine.Workspace workspace = new BuildEngine.Workspace(context.rootDirectory(), context.nodeVersion(),
+				cacheVolume);
 		out.system("Cloning github.com/" + context.repoFullName() + " (" + context.branch() + ")");
-		engine.prepare(id, out::system);
+		engine.prepare(id, cacheVolume, out::system);
 		Optional<Commit> commit = engine.cloneRepository(id, context.repoFullName(), context.ref(),
-				context.githubToken(), out::output);
+				context.githubToken(), cacheVolume, out::output);
 		if (commit.isEmpty()) {
 			requireStillRunning(id);
 			throw new BuildFailedException("Could not clone the repository. Check that the branch '"
 					+ context.branch() + "' exists and that the repository is accessible.");
 		}
 		out.system("Checked out commit " + commit.get().sha().substring(0, 7) + ": " + commit.get().message());
+		if (context.rootDirectory() != null) {
+			out.system("Root directory: " + context.rootDirectory());
+		}
 
-		String packageJson = engine.readPackageJson(id);
+		String packageJson = engine.readPackageJson(id, workspace);
 		Framework framework = frameworkDetector.detect(packageJson);
 		state.recordCommit(id, commit.get(), framework);
 		String buildCommand = context.buildCommand() != null ? context.buildCommand()
 				: FrameworkDetector.defaultBuildCommand(framework);
 		String outputDirectory = context.outputDirectory() != null ? context.outputDirectory()
-				: FrameworkDetector.defaultOutputDirectory(framework);
+				: frameworkDetector.outputDirectory(framework, packageJson);
 		out.system("Detected framework: " + describe(framework));
 
 		boolean usesNode = packageJson != null;
 		if (usesNode) {
-			engine.ensureNodeImage(out::system);
+			out.system("Node.js " + context.nodeVersion() + " · build cache "
+					+ (cacheVolume != null ? "enabled" : "skipped for this deployment"));
+			engine.ensureNodeImage(context.nodeVersion(), out::system);
 			advance(id, DeploymentStatus.INSTALLING, out);
 			out.system("Installing dependencies"
 					+ (context.installCommand() != null ? ": " + context.installCommand() : ""));
-			int installExit = engine.install(id, context.installCommand(), context.env(), out::output);
+			int installExit = engine.install(id, context.installCommand(), context.env(), workspace, out::output);
 			if (installExit != 0) {
 				requireStillRunning(id);
 				throw new BuildFailedException("Dependency installation failed with exit code " + installExit);
@@ -189,7 +199,7 @@ public class DeploymentPipeline {
 		advance(id, DeploymentStatus.BUILDING, out);
 		if (usesNode && buildCommand != null) {
 			out.system("Running build command: " + buildCommand);
-			int buildExit = engine.build(id, buildCommand, context.env(), out::output);
+			int buildExit = engine.build(id, buildCommand, context.env(), workspace, out::output);
 			if (buildExit != 0) {
 				requireStillRunning(id);
 				throw new BuildFailedException("Build command failed with exit code " + buildExit);
@@ -201,7 +211,17 @@ public class DeploymentPipeline {
 
 		advance(id, DeploymentStatus.UPLOADING, out);
 		out.system("Collecting build output from '" + outputDirectory + "'");
-		ArtifactInfo info = engine.export(id, outputDirectory, artifactKey, out::system);
+		ArtifactInfo info;
+		try {
+			info = engine.export(id, outputDirectory, workspace, artifactKey, out::system);
+		}
+		catch (BuildFailedException ex) {
+			String hint = framework.outputHint();
+			if (hint != null && ex.getMessage().startsWith("Output directory")) {
+				throw new BuildFailedException(ex.getMessage() + ". " + hint);
+			}
+			throw ex;
+		}
 		out.system("Stored " + info.fileCount() + " files (" + formatSize(info.sizeBytes()) + ")");
 		out.flush();
 		return state.markReady(id, artifactKey, info);
@@ -269,11 +289,7 @@ public class DeploymentPipeline {
 	}
 
 	private static String describe(Framework framework) {
-		return switch (framework) {
-			case VITE -> "Vite";
-			case CREATE_REACT_APP -> "Create React App";
-			case STATIC -> "static site (no build)";
-		};
+		return framework == Framework.STATIC ? "static site (no build)" : framework.label();
 	}
 
 	private static String formatSize(long bytes) {

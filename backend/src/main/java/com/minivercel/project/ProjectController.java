@@ -5,6 +5,7 @@ import java.util.UUID;
 import com.minivercel.common.PageResponse;
 import com.minivercel.project.ProjectDtos.CreateProjectRequest;
 import com.minivercel.project.ProjectDtos.ProjectResponse;
+import com.minivercel.project.ProjectDtos.ProtectionRequest;
 import com.minivercel.project.ProjectDtos.UpdateProjectRequest;
 import com.minivercel.security.CurrentUser;
 
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -61,6 +63,12 @@ public class ProjectController {
 	ProjectResponse update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
 			@Valid @RequestBody UpdateProjectRequest request) {
 		return projectService.update(CurrentUser.id(jwt), id, request);
+	}
+
+	@PutMapping("/{id}/protection")
+	ProjectResponse protection(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@Valid @RequestBody ProtectionRequest request) {
+		return projectService.setProtection(CurrentUser.id(jwt), id, request.protection(), request.password());
 	}
 
 	@DeleteMapping("/{id}")

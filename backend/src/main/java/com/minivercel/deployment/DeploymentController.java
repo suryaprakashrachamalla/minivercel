@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -85,6 +86,12 @@ public class DeploymentController {
 	@PostMapping("/api/deployments/{id}/cancel")
 	DeploymentResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
 		return deploymentService.cancel(CurrentUser.id(jwt), id);
+	}
+
+	@DeleteMapping("/api/deployments/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+		deploymentService.delete(CurrentUser.id(jwt), id);
 	}
 
 	@PostMapping("/api/deployments/{id}/rollback")

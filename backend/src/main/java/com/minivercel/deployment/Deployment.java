@@ -75,6 +75,10 @@ public class Deployment {
 	@Column(name = "heartbeat_at")
 	private Instant heartbeatAt;
 
+	/** False for "Redeploy without cache": install from scratch. */
+	@Column(name = "use_build_cache", nullable = false)
+	private boolean useBuildCache = true;
+
 	protected Deployment() {
 		// required by JPA
 	}
@@ -96,6 +100,14 @@ public class Deployment {
 
 	private static String truncate(String value, int max) {
 		return (value != null && value.length() > max) ? value.substring(0, max) : value;
+	}
+
+	public boolean isUseBuildCache() {
+		return useBuildCache;
+	}
+
+	public void setUseBuildCache(boolean useBuildCache) {
+		this.useBuildCache = useBuildCache;
 	}
 
 	public Instant getHeartbeatAt() {

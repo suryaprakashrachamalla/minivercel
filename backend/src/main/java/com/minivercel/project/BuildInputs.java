@@ -1,5 +1,6 @@
 package com.minivercel.project;
 
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.minivercel.common.ApiException;
@@ -44,6 +45,25 @@ public final class BuildInputs {
 			throw ApiException.badRequest(field + " must be a single line of at most 500 characters");
 		}
 		return trimmed;
+	}
+
+	private static final Set<String> NODE_VERSIONS = Set.of("18", "20", "22", "24");
+
+	public static String requireNodeVersion(String value) {
+		if (value == null || !NODE_VERSIONS.contains(value.trim())) {
+			throw ApiException.badRequest("Node.js version must be one of 18, 20, 22 or 24");
+		}
+		return value.trim();
+	}
+
+	/** Same rules as the output directory: a relative path inside the repository. */
+	public static String normalizeRootDirectory(String value) {
+		String normalized = normalizeOutputDirectory(value);
+		if (normalized == null) {
+			return null;
+		}
+		normalized = normalized.replaceAll("/+$", "").replaceAll("^\\./", "");
+		return normalized.isEmpty() || normalized.equals(".") ? null : normalized;
 	}
 
 	/** A relative directory inside the repository; ".." and absolute paths are refused. */

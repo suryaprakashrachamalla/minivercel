@@ -28,6 +28,7 @@ import com.minivercel.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -65,13 +66,15 @@ public class ProjectService {
 
 	private final TransactionTemplate transactions;
 
+	private final PasswordEncoder passwordEncoder;
+
 	private final SecureRandom random = new SecureRandom();
 
 	public ProjectService(ProjectRepository projects, UserRepository users, DeploymentRepository deployments,
 			DeploymentArtifactRepository artifacts, DomainRepository domains, GithubAccountRepository githubAccounts,
 			GithubAccountService githubAccountService, GithubClient github, FrameworkDetector frameworkDetector,
 			SecretCipher cipher, StorageProvider storage, DeploymentMapper deploymentMapper, AppProperties properties,
-			TransactionTemplate transactions) {
+			TransactionTemplate transactions, PasswordEncoder passwordEncoder) {
 		this.projects = projects;
 		this.users = users;
 		this.deployments = deployments;
@@ -86,6 +89,7 @@ public class ProjectService {
 		this.deploymentMapper = deploymentMapper;
 		this.properties = properties;
 		this.transactions = transactions;
+		this.passwordEncoder = passwordEncoder;
 	}
 
 	/**
@@ -98,6 +102,8 @@ public class ProjectService {
 		String installCommand = BuildInputs.normalizeCommand(request.installCommand(), "Install command");
 		String buildCommand = BuildInputs.normalizeCommand(request.buildCommand(), "Build command");
 		String outputDirectory = BuildInputs.normalizeOutputDirectory(request.outputDirectory());
+		String rootDirectory = BuildInputs.normalizeRootDirectory(request.rootDirectory());
+		String nodeVersion = request.nodeVersion() == null ? "22" : BuildInputs.requireNodeVersion(request.nodeVersion());
 		if (projects.existsByOwnerIdAndName(userId, name)) {
 			throw ApiException.conflict("You already have a project named '" + name + "'");
 		}
@@ -109,7 +115,8 @@ public class ProjectService {
 				? repo.defaultBranch() : request.productionBranch().trim();
 		BuildInputs.requireBranch(branch);
 		Framework framework = frameworkDetector
-			.detect(github.getFile(token, parts[0], parts[1], "package.json", branch));
+			.detect(github.getFile(token, parts[0], parts[1],
+					rootDirectory == null ? "package.json" : rootDirectory + "/package.json", branch));
 
 		UUID projectId = transactions.execute(status -> {
 			User owner = users.findById(userId)
@@ -117,6 +124,8 @@ public class ProjectService {
 			Project project = new Project(owner, name, uniqueSlug(name), repo.id(), repo.fullName(), branch,
 					framework);
 			project.setBuildSettings(installCommand, buildCommand, outputDirectory);
+			project.setRootDirectory(rootDirectory);
+			project.setNodeVersion(nodeVersion);
 			return projects.save(project).getId();
 		});
 		log.info("User {} imported {} as project {} ({})", userId, repo.fullName(), projectId, framework);
@@ -194,6 +203,41 @@ public class ProjectService {
 						: BuildInputs.normalizeCommand(request.buildCommand(), "Build command"),
 				request.outputDirectory() == null ? project.getOutputDirectory()
 						: BuildInputs.normalizeOutputDirectory(request.outputDirectory()));
+		if (request.rootDirectory() != null) {
+			project.setRootDirectory(BuildInputs.normalizeRootDirectory(request.rootDirectory()));
+		}
+		if (request.nodeVersion() != null) {
+			project.setNodeVersion(BuildInputs.requireNodeVersion(request.nodeVersion()));
+		}
+		return toResponse(project);
+	}
+
+	/**
+	 * Turns Deployment Protection on, off, or changes its scope. A password is required when
+	 * turning it on; when it is already on, leaving the password empty keeps the current one.
+	 */
+	@Transactional
+	public ProjectResponse setProtection(UUID userId, UUID projectId, Protection protection, String password) {
+		Project project = require(userId, projectId);
+		if (protection == null) {
+			throw ApiException.badRequest("Choose NONE, PREVIEW or ALL");
+		}
+		if (protection == Protection.NONE) {
+			project.setProtection(Protection.NONE, null);
+			return toResponse(project);
+		}
+		String hash = project.getProtectionPasswordHash();
+		if (password != null && !password.isBlank()) {
+			if (password.length() < 6) {
+				throw ApiException.badRequest("Use a password of at least 6 characters");
+			}
+			hash = passwordEncoder.encode(password);
+		}
+		if (hash == null) {
+			throw ApiException.badRequest("Set a password to protect deployments");
+		}
+		project.setProtection(protection, hash);
+		log.info("User {} set protection of project {} to {}", userId, projectId, protection);
 		return toResponse(project);
 	}
 
@@ -269,7 +313,8 @@ public class ProjectService {
 				project.getProductionBranch(), project.getFramework(), project.getInstallCommand(),
 				project.getBuildCommand(), project.getOutputDirectory(), buildCommand, outputDirectory,
 				project.getGithubWebhookId() != null, productionUrl, project.getProductionDeploymentId(), latest,
-				project.getCreatedAt(), project.getUpdatedAt());
+				project.getRootDirectory(), project.getNodeVersion(), project.getProtection(), project.getCreatedAt(),
+				project.getUpdatedAt());
 	}
 
 }

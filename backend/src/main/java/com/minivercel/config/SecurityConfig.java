@@ -43,7 +43,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
 	private static final String[] PUBLIC_ENDPOINTS = { "/api/auth/register", "/api/auth/login",
-			"/api/auth/github", "/api/auth/github/callback", "/api/webhooks/github", "/internal/hosting/resolve",
+			"/api/auth/github", "/api/auth/github/callback", "/api/webhooks/github", "/api/deploy-hooks/*", "/internal/hosting/resolve",
+			"/internal/hosting/login",
 			"/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html" };
 
 	@Bean

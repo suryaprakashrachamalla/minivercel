@@ -13,6 +13,7 @@ import com.minivercel.deployment.Deployment;
 import com.minivercel.deployment.DeploymentEvents;
 import com.minivercel.deployment.DeploymentRepository;
 import com.minivercel.deployment.DeploymentStatus;
+import com.minivercel.project.ProjectRepository;
 import com.minivercel.queue.DeploymentQueue;
 
 import org.slf4j.Logger;
@@ -65,6 +66,8 @@ public class DeploymentWorker implements SmartLifecycle {
 
 	private final AppProperties properties;
 
+	private final ProjectRepository projects;
+
 	private final List<Thread> threads = new ArrayList<>();
 
 	private final String consumerPrefix = "worker-" + UUID.randomUUID().toString().substring(0, 8);
@@ -73,7 +76,7 @@ public class DeploymentWorker implements SmartLifecycle {
 
 	public DeploymentWorker(StringRedisTemplate redis, DeploymentPipeline pipeline, DeploymentStateService state,
 			DeploymentRepository deployments, DeploymentQueue queue, BuildEngine engine,
-			RedisMessageListenerContainer listenerContainer, AppProperties properties) {
+			RedisMessageListenerContainer listenerContainer, AppProperties properties, ProjectRepository projects) {
 		this.redis = redis;
 		this.pipeline = pipeline;
 		this.state = state;
@@ -82,6 +85,7 @@ public class DeploymentWorker implements SmartLifecycle {
 		this.engine = engine;
 		this.listenerContainer = listenerContainer;
 		this.properties = properties;
+		this.projects = projects;
 	}
 
 	@Override
@@ -198,6 +202,37 @@ public class DeploymentWorker implements SmartLifecycle {
 		}
 		catch (RuntimeException ex) {
 			log.warn("Sweep failed: {}", ex.getMessage());
+		}
+	}
+
+	/**
+	 * Build caches outlive deployments by design, but not their project. Deleting a project
+	 * happens in the API, which cannot reach Docker, so the worker removes orphaned caches.
+	 */
+	@Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
+	void pruneCaches() {
+		if (!running) {
+			return;
+		}
+		try {
+			for (String volume : engine.cacheVolumes()) {
+				String id = volume.substring(BuildEngine.CACHE_PREFIX.length()).replaceAll("-(prod|preview)$", "");
+				try {
+					if (!projects.existsById(UUID.fromString(id))) {
+						engine.removeVolume(volume);
+						log.info("Removed build cache {} of a deleted project", volume);
+					}
+				}
+				catch (IllegalArgumentException ignored) {
+					// Not one of ours.
+				}
+			}
+		}
+		catch (Exception ex) {
+			if (ex instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+			}
+			log.warn("Cache cleanup failed: {}", ex.getMessage());
 		}
 	}
 
