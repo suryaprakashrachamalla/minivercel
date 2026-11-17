@@ -77,14 +77,20 @@ The dashboard's **Settings** page then offers **Connect GitHub**, and the login 
 
 ### Webhooks: deploy automatically on every push
 
-GitHub must be able to reach the API, which `localhost` is not. Expose port 8088 with a tunnel and
-set `PUBLIC_URL`:
+GitHub must be able to reach the API, which `localhost` is not. Install
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+and run:
 
 ```bash
-cloudflared tunnel --url http://localhost:8088      # or: ngrok http 8088
-# then in .env:
-PUBLIC_URL=https://<your-tunnel-hostname>
+python scripts/tunnel.py
 ```
+
+It opens a free Cloudflare quick tunnel to port 8088, writes the `https://….trycloudflare.com` URL
+into `.env` as `PUBLIC_URL`, restarts the API and worker, and clears it again on Ctrl+C. The tunnel
+sends requests with `Host: localhost`, because Nginx only routes the dashboard and `/api` for that
+host; any other host is treated as a deployed site and answers 404. While it runs, the dashboard is
+reachable by anyone with the URL. Quick-tunnel URLs change on every start, so re-import projects
+afterwards, or use a named Cloudflare tunnel for a fixed hostname.
 
 Projects imported while GitHub is connected and `PUBLIC_URL` is set get a push webhook with their
 own secret. A push to the production branch builds a production deployment; a push to any other
