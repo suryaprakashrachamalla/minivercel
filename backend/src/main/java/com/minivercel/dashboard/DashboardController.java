@@ -54,7 +54,7 @@ public class DashboardController {
 				deployments.countByOwnerAndStatusIn(userId, List.of(DeploymentStatus.READY)),
 				deployments.countByOwnerAndStatusIn(userId, List.of(DeploymentStatus.FAILED)),
 				artifacts.sumSizeByOwner(userId),
-				deployments.findRecentByOwner(userId, PageRequest.of(0, 8)).stream().map(mapper::toResponse).toList());
+				deployments.findRecentByOwner(userId, PageRequest.of(0, 20)).stream().map(mapper::toResponse).toList());
 	}
 
 }

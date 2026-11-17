@@ -1,23 +1,45 @@
 import { useEffect, useState } from 'react'
 
-type Theme = 'dark' | 'light'
+export type Theme = 'system' | 'light' | 'dark'
 const KEY = 'mv.theme'
+const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 
-function initialTheme(): Theme {
-  const stored = localStorage.getItem(KEY)
-  if (stored === 'dark' || stored === 'light') return stored
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+function storedTheme(): Theme {
+  try {
+    const value = localStorage.getItem(KEY)
+    if (value === 'dark' || value === 'light' || value === 'system') return value
+  } catch {
+    // Storage blocked: fall back to the system setting.
+  }
+  return 'system'
+}
+
+function apply(theme: Theme) {
+  const dark = theme === 'dark' || (theme === 'system' && media().matches)
+  document.documentElement.classList.toggle('dark', dark)
 }
 
 export function applyStoredTheme() {
-  document.documentElement.classList.toggle('dark', initialTheme() === 'dark')
+  apply(storedTheme())
 }
 
-export function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(initialTheme)
+/** Current theme choice and a setter; "system" follows the OS setting live. */
+export function useTheme(): [Theme, (theme: Theme) => void] {
+  const [theme, setTheme] = useState<Theme>(storedTheme)
+
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark')
-    localStorage.setItem(KEY, theme)
+    apply(theme)
+    try {
+      localStorage.setItem(KEY, theme)
+    } catch {
+      // Not persisted; the choice still applies for this visit.
+    }
+    if (theme !== 'system') return
+    const query = media()
+    const follow = () => apply('system')
+    query.addEventListener('change', follow)
+    return () => query.removeEventListener('change', follow)
   }, [theme])
-  return [theme, () => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))]
+
+  return [theme, setTheme]
 }

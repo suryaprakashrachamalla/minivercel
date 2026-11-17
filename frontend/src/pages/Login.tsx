@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Logo } from '../components/Layout'
-import { Button, ErrorNote, Input } from '../components/ui'
+import { Lock, Mail, User } from 'lucide-react'
+import { Button, ErrorNote, GithubIcon, Input, Logo, buttonClass } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { ApiError, api } from '../lib/api'
 
@@ -13,37 +13,40 @@ const oauthErrors: Record<string, string> = {
 
 function AuthShell({ title, children, footer }: { title: string; children: ReactNode; footer: ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex justify-center text-lg">
+    <div className="mv-grid-bg flex min-h-screen flex-col bg-bg">
+      <header className="flex h-16 items-center px-6">
+        <Link to="/" aria-label="MiniVercel home">
           <Logo />
-        </div>
-        <div className="rounded-lg border border-border bg-bg p-6">
-          <h1 className="mb-5 text-xl font-semibold tracking-tight">{title}</h1>
+        </Link>
+      </header>
+      <main className="flex flex-1 items-center justify-center px-4 pb-16">
+        <div className="w-full max-w-[22rem]">
+          <h1 className="mb-8 text-center text-[32px] font-semibold leading-tight tracking-tight">{title}</h1>
           {children}
         </div>
-        <p className="mt-4 text-center text-sm text-muted">{footer}</p>
-      </div>
+      </main>
+      <footer className="border-t border-border bg-bg py-6 text-center text-sm text-muted">{footer}</footer>
     </div>
   )
 }
 
 function GithubButton({ label }: { label: string }) {
+  // A real navigation, not fetch: the server answers with a redirect to GitHub.
   return (
-    <>
-      <div className="my-4 flex items-center gap-3 text-xs text-muted">
-        <span className="h-px flex-1 bg-border" />
-        or
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      {/* A real navigation, not fetch: the server answers with a redirect to GitHub. */}
-      <a
-        href="/api/auth/github"
-        className="inline-flex h-9 w-full items-center justify-center rounded-md border border-border text-sm font-medium hover:bg-hover"
-      >
-        {label}
-      </a>
-    </>
+    <a href="/api/auth/github" className={buttonClass('primary', 'lg', 'h-12 w-full text-[15px]')}>
+      <GithubIcon size={18} />
+      {label}
+    </a>
+  )
+}
+
+function Divider() {
+  return (
+    <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wider text-subtle">
+      <span className="h-px flex-1 bg-border" />
+      or
+      <span className="h-px flex-1 bg-border" />
+    </div>
   )
 }
 
@@ -75,32 +78,35 @@ export function Login() {
 
   return (
     <AuthShell
-      title="Sign in"
+      title="Log in to MiniVercel"
       footer={
         <>
-          No account?{' '}
-          <Link to="/register" className="text-fg underline underline-offset-4">
-            Create one
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="font-medium text-info hover:underline">
+            Sign Up
           </Link>
         </>
       }
     >
-      <form onSubmit={submit} className="space-y-4">
-        <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      <GithubButton label="Continue with GitHub" />
+      <Divider />
+      <form onSubmit={submit} className="space-y-3">
+        <Input icon={Mail} type="email" placeholder="Email Address" aria-label="Email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input
-          label="Password"
+          icon={Lock}
           type="password"
+          placeholder="Password"
+          aria-label="Password"
           autoComplete="current-password"
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
         <ErrorNote message={error} />
-        <Button type="submit" variant="primary" busy={busy} className="w-full">
-          Sign in
+        <Button type="submit" variant="secondary" size="lg" busy={busy} className="h-12 w-full text-[15px]">
+          Continue with Email
         </Button>
       </form>
-      <GithubButton label="Continue with GitHub" />
     </AuthShell>
   )
 }
@@ -135,19 +141,23 @@ export function Register() {
 
   return (
     <AuthShell
-      title="Create your account"
+      title="Create your MiniVercel account"
       footer={
         <>
-          Already registered?{' '}
-          <Link to="/login" className="text-fg underline underline-offset-4">
-            Sign in
+          Already have an account?{' '}
+          <Link to="/login" className="font-medium text-info hover:underline">
+            Log In
           </Link>
         </>
       }
     >
-      <form onSubmit={submit} className="space-y-4">
+      <GithubButton label="Continue with GitHub" />
+      <Divider />
+      <form onSubmit={submit} className="space-y-3">
         <Input
-          label="Name"
+          icon={User}
+          placeholder="Your Name"
+          aria-label="Name"
           autoComplete="name"
           required
           maxLength={100}
@@ -156,8 +166,10 @@ export function Register() {
           error={fieldErrors.displayName}
         />
         <Input
-          label="Email"
+          icon={Mail}
           type="email"
+          placeholder="Email Address"
+          aria-label="Email"
           autoComplete="email"
           required
           value={email}
@@ -165,23 +177,23 @@ export function Register() {
           error={fieldErrors.email}
         />
         <Input
-          label="Password"
+          icon={Lock}
           type="password"
+          placeholder="Password (at least 8 characters)"
+          aria-label="Password"
           autoComplete="new-password"
           required
           minLength={8}
           maxLength={72}
-          hint="At least 8 characters"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           error={fieldErrors.password}
         />
         <ErrorNote message={error} />
-        <Button type="submit" variant="primary" busy={busy} className="w-full">
-          Create account
+        <Button type="submit" variant="secondary" size="lg" busy={busy} className="h-12 w-full text-[15px]">
+          Sign Up with Email
         </Button>
       </form>
-      <GithubButton label="Sign up with GitHub" />
     </AuthShell>
   )
 }

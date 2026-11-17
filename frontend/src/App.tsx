@@ -3,12 +3,12 @@ import { Layout } from './components/Layout'
 import { Loading } from './components/ui'
 import { useAuth } from './context/AuthContext'
 import { AuthCallback } from './pages/AuthCallback'
-import { Dashboard } from './pages/Dashboard'
 import { DeploymentDetail } from './pages/DeploymentDetail'
+import { Deployments } from './pages/Deployments'
 import { ImportProject } from './pages/ImportProject'
 import { Login, Register } from './pages/Login'
+import { Overview } from './pages/Overview'
 import { ProjectDeployments, ProjectEnv, ProjectLayout, ProjectOverview, ProjectSettingsTab } from './pages/Project'
-import { Projects } from './pages/Projects'
 import { Settings } from './pages/Settings'
 
 /** Everything inside requires a signed-in user; others are sent to the login page. */
@@ -28,8 +28,8 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route element={<Protected />}>
         <Route element={<Layout />}>
-          <Route index element={<Dashboard />} />
-          <Route path="projects" element={<Projects />} />
+          <Route index element={<Overview />} />
+          <Route path="projects" element={<Navigate to="/" replace />} />
           <Route path="projects/import" element={<ImportProject />} />
           <Route path="projects/:projectId" element={<ProjectLayout />}>
             <Route index element={<ProjectOverview />} />
@@ -37,6 +37,7 @@ export default function App() {
             <Route path="env" element={<ProjectEnv />} />
             <Route path="settings" element={<ProjectSettingsTab />} />
           </Route>
+          <Route path="deployments" element={<Deployments />} />
           <Route path="deployments/:deploymentId" element={<DeploymentDetail />} />
           <Route path="settings" element={<Settings />} />
         </Route>

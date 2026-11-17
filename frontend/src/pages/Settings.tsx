@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Button, Card, ErrorNote, Loading, PageHeader } from '../components/ui'
+import { Unplug } from 'lucide-react'
+import { Modal } from '../components/Modal'
+import { useToast } from '../components/toast'
+import { Avatar, Badge, Button, ErrorNote, GithubIcon, Section, Skeleton } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import { timeAgo } from '../lib/format'
@@ -13,10 +16,13 @@ const notices: Record<string, string> = {
 
 export function Settings() {
   const { user } = useAuth()
+  const toast = useToast()
   const [params] = useSearchParams()
   const connection = useLoad(() => api.githubConnection(), [])
   const [error, setError] = useState<string | null>(notices[params.get('error') ?? ''] ?? null)
   const [busy, setBusy] = useState(false)
+  const [disconnectOpen, setDisconnectOpen] = useState(false)
+  const justConnected = params.get('github') === 'connected'
 
   const connect = async () => {
     setBusy(true)
@@ -32,11 +38,11 @@ export function Settings() {
   }
 
   const disconnect = async () => {
-    if (!window.confirm('Disconnect GitHub? Automatic deploys stop and private repositories can no longer be built.')) return
     setBusy(true)
-    setError(null)
     try {
       await api.githubDisconnect()
+      toast('GitHub disconnected')
+      setDisconnectOpen(false)
       connection.reload()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not disconnect GitHub')
@@ -45,64 +51,99 @@ export function Settings() {
     }
   }
 
+  const name = user?.displayName ?? ''
+
   return (
-    <>
-      <PageHeader title="Settings" />
-      <div className="max-w-2xl space-y-6">
-        <Card>
-          <h2 className="border-b border-border px-4 py-3 font-medium">Account</h2>
-          <dl className="divide-y divide-border text-sm">
-            {(
-              [
-                ['Name', user?.displayName],
-                ['Email', user?.email],
-                ['Sign-in', user?.hasPassword ? 'Email and password' : 'GitHub'],
-                ['Member since', user ? new Date(user.createdAt).toLocaleDateString() : ''],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label} className="grid grid-cols-[9rem_1fr] gap-3 px-4 py-2.5">
-                <dt className="text-muted">{label}</dt>
-                <dd>{value}</dd>
+    <div className="grid gap-10 lg:grid-cols-[14rem_1fr]">
+      <nav className="space-y-1 text-sm lg:sticky lg:top-36 lg:h-fit" aria-label="Settings sections">
+        {[
+          ['#general', 'General'],
+          ['#git', 'Git Connection'],
+        ].map(([href, label]) => (
+          <a key={href} href={href} className="block rounded-md px-3 py-2 text-muted hover:bg-hover hover:text-fg">
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      <div className="max-w-3xl space-y-6">
+        <h1 className="text-[28px] font-semibold tracking-tight">Account Settings</h1>
+        <ErrorNote message={error} />
+
+        <div id="general" className="scroll-mt-36">
+          <Section
+            title="Your Account"
+            description="Your name and email as shown on deployments you create."
+            footer={`Member since ${user ? new Date(user.createdAt).toLocaleDateString() : ''}`}
+          >
+            <div className="flex items-center gap-4">
+              <Avatar name={name || '?'} size={56} />
+              <div className="min-w-0">
+                <div className="truncate text-base font-medium">{name}</div>
+                <div className="truncate text-sm text-muted">{user?.email}</div>
+                <div className="mt-1.5">
+                  <Badge>{user?.hasPassword ? 'Email and password' : 'Signed in with GitHub'}</Badge>
+                </div>
               </div>
-            ))}
-          </dl>
-        </Card>
-        <Card className="p-5">
-          <h2 className="font-medium">GitHub</h2>
-          {params.get('github') === 'connected' && <p className="mt-2 text-sm text-success">GitHub connected.</p>}
-          <div className="mt-2">
-            <ErrorNote message={error} />
-          </div>
-          {connection.loading && <Loading />}
-          {connection.data &&
-            (connection.data.connected ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm">
-                  Connected as <span className="font-mono">{connection.data.login}</span>
-                  <span className="text-muted"> · {timeAgo(connection.data.connectedAt)}</span>
-                </p>
-                <Button variant="danger" busy={busy} onClick={disconnect}>
+            </div>
+          </Section>
+        </div>
+
+        <div id="git" className="scroll-mt-36">
+          <Section
+            title="Git Connection"
+            description="Connect GitHub to import private repositories and deploy automatically on every push. The access token is encrypted and never sent to your browser."
+            footer={
+              connection.data?.connected
+                ? `Connected ${timeAgo(connection.data.connectedAt)}`
+                : connection.data && !connection.data.oauthConfigured
+                  ? 'Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env to enable this.'
+                  : 'Public repositories can be imported without a connection.'
+            }
+            action={
+              connection.data?.connected ? (
+                <Button size="sm" variant="danger" icon={Unplug} onClick={() => setDisconnectOpen(true)}>
                   Disconnect
                 </Button>
-              </div>
-            ) : connection.data.oauthConfigured ? (
-              <div className="mt-3">
-                <p className="mb-3 text-sm text-muted">
-                  Connect GitHub to import private repositories and deploy automatically on every push.
-                </p>
-                <Button variant="primary" busy={busy} onClick={connect}>
+              ) : connection.data?.oauthConfigured ? (
+                <Button size="sm" variant="primary" busy={busy} onClick={connect}>
+                  <GithubIcon size={14} />
                   Connect GitHub
                 </Button>
+              ) : undefined
+            }
+          >
+            {connection.loading && <Skeleton className="h-14" />}
+            {connection.data && (
+              <div className="flex items-center justify-between gap-3 rounded-md border border-border px-4 py-3">
+                <span className="inline-flex min-w-0 items-center gap-3">
+                  <GithubIcon size={20} />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">GitHub</span>
+                    <span className="block truncate text-[13px] text-muted">
+                      {connection.data.connected ? connection.data.login : 'Not connected'}
+                    </span>
+                  </span>
+                </span>
+                {connection.data.connected && <Badge tone="green">{justConnected ? 'Just connected' : 'Connected'}</Badge>}
               </div>
-            ) : (
-              <p className="mt-3 text-sm text-muted">
-                GitHub OAuth is not configured on this server. Set <code>GITHUB_CLIENT_ID</code> and{' '}
-                <code>GITHUB_CLIENT_SECRET</code> in <code>.env</code> and restart. Public repositories can be imported
-                without it.
-              </p>
-            ))}
-        </Card>
+            )}
+          </Section>
+        </div>
       </div>
-    </>
+
+      <Modal
+        open={disconnectOpen}
+        title="Disconnect GitHub"
+        tone="danger"
+        confirmLabel="Disconnect"
+        busy={busy}
+        onClose={() => setDisconnectOpen(false)}
+        onConfirm={disconnect}
+      >
+        Automatic deployments stop, their webhooks are removed from GitHub, and private repositories can no longer be built until you
+        reconnect.
+      </Modal>
+    </div>
   )
 }
